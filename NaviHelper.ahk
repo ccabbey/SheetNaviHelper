@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0.18+
-; 2026-12-01 23:45:11 修改: 恢复最小化前位置的原位切换; 迷你窗边距清零修复图标错位; 支持同目录 NaviHelper.ico
+; 2026-12-02 23:19:01 修改: 主窗口与迷你图标分别记忆各自位置, 切换时各自回到上次位置; 版本号升至 1.3.0
 
 #Include GuiReSizer.ahk
 #Include ExcelWatcher.ahk
@@ -7,7 +7,7 @@
 #SingleInstance Force
 
 ; 程序版本号
-APP_VERSION := '1.2.0.261201'
+APP_VERSION := '1.3.0.261202'
 
 ; Excel 工作表可见性常量 (对应 XlSheetVisibility)
 XL_SHEET_VISIBLE := -1      ; 工作表可见
@@ -46,8 +46,10 @@ class Program {
         this.workbookName := ''
         this.watcher := ''
         this.mini := false
-        this.mainX := 0  ; 最小化前主窗口的 x, 供原位恢复
-        this.mainY := 0  ; 最小化前主窗口的 y, 供原位恢复
+        this.mainX := 0  ; 主窗口最小化前的位置, 恢复时回到这里
+        this.mainY := 0
+        this.miniX := ''  ; 迷你图标上次所在位置, 下一次最小化时回到这里 (空表示尚未记录)
+        this.miniY := ''
         this.ui := this.MakeGUI()
         this.miniGui := this.MakeMiniGui()
         ; 迷你图标: 左键按下交给系统拖动, 双击恢复主窗口
@@ -101,7 +103,7 @@ class Program {
     /** 迷你图标窗口: 无标题栏, 置顶, 半透明, 不在任务栏显示 */
     MakeMiniGui() {
         mini := Gui('-Caption -Border +AlwaysOnTop +ToolWindow')
-        ; Gui 默认边距为字高的 1.25 倍, 会把 64x64 图片挤偏并裁切, 必须清零
+        ; Gui 默认边距为字高的 1.25 倍, 会把 MINI_SIZE 大小的图片挤偏并裁切, 必须清零
         mini.MarginX := mini.MarginY := 0
         icon := FileExist(MINI_ICON) ? MINI_ICON : A_AhkPath
         this.miniPic := mini.AddPicture('w' MINI_SIZE ' h' MINI_SIZE ' +0x200', icon)  ; +0x200 = SS_CENTERIMAGE, 图标居中显示
@@ -119,16 +121,20 @@ class Program {
         GuiReSizer(gui, minmax, w, h)
     }
 
-    /** 进入迷你模式: 记录主窗口位置, 在原位置显示迷你图标 */
+    /** 进入迷你模式: 记住主窗口位置, 图标回到它上次的位置 (首次为窗口位置) */
     EnterMini() {
         if this.mini
             return
         this.ui.GetPos(&x, &y)
         this.mainX := x
         this.mainY := y
+        if this.miniX = '' {
+            this.miniX := x
+            this.miniY := y
+        }
         this.mini := true
         WinHide(this.ui)
-        this.miniGui.Show('x' x ' y' y ' w' MINI_SIZE ' h' MINI_SIZE ' NoActivate')
+        this.miniGui.Show('x' this.miniX ' y' this.miniY ' w' MINI_SIZE ' h' MINI_SIZE ' NoActivate')
     }
 
     /** 迷你图标上左键按下: 借 WM_NCLBUTTONDOWN(HTCAPTION) 交给系统拖动 */
@@ -147,10 +153,13 @@ class Program {
             this.RestoreMain()
     }
 
-    /** 恢复主窗口: 回到最小化前的位置 */
+    /** 恢复主窗口: 回到最小化前的位置, 同时记住图标当前位置 */
     RestoreMain() {
         if !this.mini
             return
+        this.miniGui.GetPos(&x, &y)
+        this.miniX := x
+        this.miniY := y
         this.mini := false
         this.miniGui.Hide()
         this.ui.Show('x' this.mainX ' y' this.mainY)
